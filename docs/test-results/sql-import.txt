@@ -1,0 +1,6 @@
+MySQL Community 8.4.11, 2026-12-10, Asia/Ho_Chi_Minh
+Created a separate nova_import_test schema.
+Imported database/01_schema_mysql.sql and database/02_sample_data_mysql.sql successfully.
+Verified counts: users=4, products=8, batches=8, stock_movements=8.
+Dropped the temporary import-test schema after checking.
+MySQL test server ran only on 127.0.0.1:13308 and was stopped afterward.

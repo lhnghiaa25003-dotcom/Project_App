@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.scene.layout.StackPane?>
+<?import javafx.scene.layout.VBox?>
+<?import javafx.scene.control.*?>
+<StackPane xmlns:fx="http://javafx.com/fxml/1" fx:controller="com.nova.smart.controller.LoginController">
+  <VBox maxHeight="-Infinity" maxWidth="430" spacing="14" styleClass="card">
+    <Label text="NOVA Smart" styleClass="login-title"/>
+    <Label fx:id="lblSubtitle" text="Bán hàng nhanh · Quản lý kho chính xác" styleClass="muted"/>
+    <Separator/>
+    <Label text="Tên đăng nhập"/>
+    <TextField fx:id="txtUsername" promptText="Tên đăng nhập"/>
+    <Label fx:id="lblFullName" text="Họ tên quản trị viên"/>
+    <TextField fx:id="txtFullName" promptText="Họ tên"/>
+    <Label text="Mật khẩu"/>
+    <PasswordField fx:id="pwdPassword" promptText="Mật khẩu" onAction="#handleLogin"/>
+    <Button fx:id="btnLogin" text="Đăng nhập" onAction="#handleLogin" maxWidth="Infinity" styleClass="primary"/>
+    <Label fx:id="lblError" wrapText="true" styleClass="error"/>
+    <Label fx:id="lblDemo" text="Dữ liệu mẫu cục bộ&#10;admin / sales / inventory / manager&#10;Mật khẩu mẫu: Nova@12345" styleClass="muted"/>
+  </VBox>
+</StackPane>

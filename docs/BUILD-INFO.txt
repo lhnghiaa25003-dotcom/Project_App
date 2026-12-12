@@ -1,0 +1,16 @@
+NOVA Smart 1.0.0
+Build date: 2026-12-10 (Asia/Ho_Chi_Minh)
+Java: OpenJDK 21.0.11 arm64
+JavaFX: 21.0.5
+Maven: bundled Apache NetBeans Maven
+Databases tested: H2 2.3.232 (MySQL mode), MySQL Community Server 8.4.11
+Application: macOS ARM64 app-image + DMG, jpackage runtime included
+
+Third-party sources:
+Java libraries: https://repo.maven.apache.org/maven2/
+MySQL test binary: https://dev.mysql.com/downloads/mysql/8.4.html
+MySQL archive MD5 checked: 6e89113f04f2af85d0a164573493db3a
+
+Physical printing was not executed.
+Windows installer added 2026-12-11: NSIS 3.13, Temurin Windows x64 21.0.13.1+2, JavaFX Windows x64 21.0.5.
+Windows installer cross-compiled and statically checked on macOS; installation/runtime not executed on Windows.

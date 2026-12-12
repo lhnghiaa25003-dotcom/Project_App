@@ -1,0 +1,9 @@
+2026-12-10, macOS ARM64
+Final app-image code signature verified (ad-hoc, deep/strict).
+Final packaged runtime includes java.scripting required by FXML.
+Packaged launcher started successfully with an isolated test data directory; no Application.start exception after runtime correction.
+DMG checksum verified by hdiutil.
+DMG mounted read-only; application signature inside verified.
+Packaged JAR SHA-256 matches source project target JAR: 18bc4fd116fa6e65557a39cd81d7a606e83607f79ba6ed5f7900dfa3782815bc
+Source ZIP integrity checked and expected source/SQL/guide files confirmed.
+NetBeans openProjectsURLs confirms the NOVA-Smart checkout is open.

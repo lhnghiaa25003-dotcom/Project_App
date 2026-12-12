@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.scene.layout.GridPane?>
+<?import javafx.geometry.Insets?>
+<GridPane xmlns:fx="http://javafx.com/fxml/1" hgap="16" vgap="12">
+ <padding><Insets top="18" right="18" bottom="18" left="18"/></padding>
+</GridPane>

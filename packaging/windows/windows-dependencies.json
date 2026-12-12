@@ -1,0 +1,29 @@
+{
+  "jre": {
+    "url": "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jre_x64_windows_hotspot_21.0.13.1_2.zip",
+    "sha256": "e15ee1e54a5a3b38027a09cedfa87bc3348d7dd3ce50866dd3d9671d7fffc6c1",
+    "version": "21.0.13.1+2"
+  },
+  "javafx": {
+    "fxml": {
+      "filename": "javafx-fxml-21.0.5-win.jar",
+      "url": "https://repo.maven.apache.org/maven2/org/openjfx/javafx-fxml/21.0.5/javafx-fxml-21.0.5-win.jar",
+      "sha256": "c9d70303383024cdf4a204b7d94362e96e645b6a05646d689da1e1a8af56efaa"
+    },
+    "controls": {
+      "filename": "javafx-controls-21.0.5-win.jar",
+      "url": "https://repo.maven.apache.org/maven2/org/openjfx/javafx-controls/21.0.5/javafx-controls-21.0.5-win.jar",
+      "sha256": "c689de189abaa839eaf628d4b34aa176f6661e0d62ca918cb4af7544172e6a60"
+    },
+    "base": {
+      "filename": "javafx-base-21.0.5-win.jar",
+      "url": "https://repo.maven.apache.org/maven2/org/openjfx/javafx-base/21.0.5/javafx-base-21.0.5-win.jar",
+      "sha256": "4e9de66524a39fa59ee2cd4952270900bc9fe495b28477435efa08144de1d206"
+    },
+    "graphics": {
+      "filename": "javafx-graphics-21.0.5-win.jar",
+      "url": "https://repo.maven.apache.org/maven2/org/openjfx/javafx-graphics/21.0.5/javafx-graphics-21.0.5-win.jar",
+      "sha256": "0c5ce5a4f27be1d0c898c29fae86356f5ccf78401cc6bd243fc146f4a61dff74"
+    }
+  }
+}

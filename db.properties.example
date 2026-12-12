@@ -1,0 +1,7 @@
+# Copy to db.properties in the working directory to use MySQL.
+# Create an EMPTY database first: CREATE DATABASE nova_smart CHARACTER SET utf8mb4;
+# Do not point to an unrelated database. Tables are initialized only on an empty schema.
+jdbc.url=jdbc:mysql://localhost:3306/nova_smart?serverTimezone=Asia/Ho_Chi_Minh&characterEncoding=UTF-8
+jdbc.user=nova
+jdbc.password=replace-locally
+seed.demo=false

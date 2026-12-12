@@ -1,0 +1,26 @@
+# Build products and downloaded libraries
+/target/
+/lib/
+/dist/
+*.class
+*.jar
+*.exe
+*.dmg
+*.app/
+# Local configuration and business data
+/data/
+db.properties
+.env
+.env.*
+!.env.example
+*.mv.db
+*.trace.db
+*.bak
+# IDE and OS files
+.idea/
+.vscode/
+nbproject/private/
+*.iml
+*.log
+.DS_Store
+Thumbs.db

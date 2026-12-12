@@ -1,0 +1,19 @@
+{
+  "runtime_version": "Temurin 21.0.13.1+2",
+  "jre_sha256": "e15ee1e54a5a3b38027a09cedfa87bc3348d7dd3ce50866dd3d9671d7fffc6c1",
+  "javafx_version": "21.0.5",
+  "checks": [
+    "Bundled javaw.exe and runtime DLLs are Windows PE x86-64",
+    "All application JARs pass ZIP CRC; JavaFX native DLLs are x86-64; no macOS/Linux native libraries",
+    "Required MSVC runtime DLLs are bundled with Java",
+    "Application JAR matches previously tested source build exactly",
+    "NSIS Windows bootstrap PE and embedded installer CRC verified"
+  ],
+  "installer_sha256": "2ee300f1bd6c16f09c72fc7a3264bb940631bce3ee3116034981cff377fcb2e9",
+  "installer_bytes": 42128834,
+  "limitations": [
+    "Cross-compiled on macOS; Windows install/uninstall/runtime not executed in this session",
+    "NSIS bootstrap is 32-bit for Windows compatibility; bundled JVM and JavaFX are 64-bit",
+    "Installer is not Authenticode-signed"
+  ]
+}
