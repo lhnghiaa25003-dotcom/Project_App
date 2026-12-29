@@ -810,4 +810,125 @@ class WorkflowTest {
                 com.nova.smart.util.ChartLabels.unique(
                         List.of("17:04", "17:04", "17:05", "17:04")));
     }
+
+    /** Form 10, TC-065 đến TC-067: mọi sản phẩm, mỗi sản phẩm một dãy giá riêng. */
+    @Test
+    void priceHistoryKeepsEachProductSeparate() {
+        var at = java.time.LocalDateTime.now().minusMinutes(5);
+        catalog.changePrice(admin, 1, n("40000"), at);
+        catalog.changePrice(admin, 1, n("38000"), at.plusSeconds(10));
+        LocalDate today = LocalDate.now();
+        var all = reports.priceHistory(admin, today, today, null);
+        var one = reports.priceHistory(admin, today, today, 1L);
+        assertTrue(all.stream().map(r -> r.get("product_code")).distinct().count() > 1);
+        assertEquals(
+                List.of("40000", "38000"),
+                one.stream().skip(one.size() - 2).map(r -> r.get("value").toString()).toList());
+        assertEquals(one, all.stream().filter(r -> id(r, "product_id") == 1).toList());
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> reports.priceHistory(admin, today, today.minusDays(1), null));
+        assertThrows(
+                IllegalArgumentException.class, () -> reports.priceHistory(im, today, today, null));
+    }
+
+    /** Form 10, TC-097, TC-129 đến TC-130 và UC09.2: lọc theo lô, theo đơn vị và số phiếu. */
+    @Test
+    void receivingAndExpiryReportsFilterByBatchAndUnit() {
+        LocalDate today = LocalDate.now();
+        long receipt = receipt("20", "2");
+        inventory.confirmReceipt(im, receipt);
+        long batch =
+                inventory.inventory(im).stream().mapToLong(r -> id(r, "batch_id")).max().orElseThrow();
+        var received =
+                reports.report(
+                        im,
+                        "received",
+                        new ReportService.Filter(
+                                today, today, null, null, null, null, 30, 10, batch));
+        assertEquals(1, received.size());
+        assertEquals(0, total(received, "value").compareTo(n("18")));
+        var history =
+                reports.report(
+                        im,
+                        "supplier",
+                        new ReportService.Filter(
+                                today, today, null, null, null, null, 30, 10, batch));
+        assertEquals(1, history.getFirst().get("receipt_count"));
+        assertTrue(history.getFirst().get("receipt_code").toString().startsWith("PN-"));
+        for (long unit : new long[] {1, 2}) {
+            assertTrue(
+                    reports
+                            .report(
+                                    im,
+                                    "expiry",
+                                    new ReportService.Filter(
+                                            today, today, null, null, unit, null, 9999, 10))
+                            .stream()
+                            .allMatch(r -> id(r, "unit_id") == unit));
+        }
+    }
+
+    /** Form 10, TC-186: hóa đơn đã hủy không để lại sản phẩm nào trong bảng xếp hạng. */
+    @Test
+    void cancelledSalesDoNotAppearInTheRanking() {
+        sales.cancel(sp, sale(1, "3"), "Sai");
+        assertTrue(reports.report(sm, "best", filter(1L, 1L)).isEmpty());
+    }
+
+    /** Form 2A, 3.10.3 và 3.10.6: lưu phiếu trước khi đếm, nhưng phải có số đếm mới xác nhận. */
+    @Test
+    void countCanBeSavedBeforeCountingButNotConfirmed() {
+        long count = inventory.saveCount(im, null, 1, null, "");
+        assertThrows(IllegalArgumentException.class, () -> inventory.confirmCount(im, count));
+        inventory.saveCount(im, count, 1, n("97"), "Thiếu một");
+        inventory.confirmCount(im, count);
+        assertEquals(0, stock(1).compareTo(n("97")));
+    }
+
+    /** Form 10, TC-151 và TC-152: số còn được trả, đơn giá hoàn và hóa đơn đã hủy. */
+    @Test
+    void returnEligibilityShowsRemainingQuantityAndRefundPrice() {
+        long line = line(sale(1, "5"));
+        sales.confirmReturn(sp, sales.saveReturn(sp, null, line, n("2"), "Trả", "SELLABLE"));
+        var eligible = sales.returnEligibility(sp, line);
+        assertEquals(0, decimal(eligible.get("returnable")).compareTo(n("3")));
+        assertEquals(0, decimal(eligible.get("unit_refund")).compareTo(n("31500")));
+        long cancelled = sale(3, "1");
+        sales.cancel(sp, cancelled, "Sai");
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> sales.returnEligibility(sp, line(cancelled)));
+    }
+
+    /** Form 10, TC-169 và TC-171: danh sách khuyến mãi có mã và sản phẩm áp dụng. */
+    @Test
+    void promotionListNamesItsProducts() {
+        var row = catalog.list(sm, "promotions").getFirst();
+        assertTrue(row.get("promotion_code").toString().matches("PR\\d{3,}"));
+        assertFalse(row.get("products").toString().isBlank());
+    }
+
+    /** Form 2A, 3.4.3: danh mục đã ngừng thì sản phẩm cũ vẫn sửa được, sản phẩm mới thì không. */
+    @Test
+    void productKeepsItsDeactivatedCategory() {
+        long id = catalog.save(admin, "products", null, product("KEEP"), "", List.of());
+        catalog.delete(admin, "categories", 1);
+        var values = product("KEEP");
+        values.put("name", "Renamed");
+        catalog.save(admin, "products", id, values, "", List.of());
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> catalog.save(admin, "products", null, product("NEW"), "", List.of()));
+    }
+
+    /** Form 2A, 3.11.1: lọc lô theo tình trạng. */
+    @Test
+    void batchesReportTheirStatus() {
+        assertEquals("SELLABLE", inventory.inventory(im).getFirst().get("batch_status"));
+        inventory.editBatch(im, 1, "X", LocalDate.now().minusDays(9), LocalDate.now().minusDays(1));
+        assertEquals("EXPIRED", inventory.inventory(im).getFirst().get("batch_status"));
+        inventory.writeoff(im, 1, stock(1), "EXPIRED", "Bỏ");
+        assertEquals("EMPTY", inventory.inventory(im).getFirst().get("batch_status"));
+    }
 }

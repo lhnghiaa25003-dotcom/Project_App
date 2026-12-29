@@ -25,7 +25,7 @@ public final class Sql {
     public static final String SELECT_STOCK_RECEIPTS_4 =
             "SELECT r.receipt_id,r.receipt_code,r.receipt_date,r.supplier_id,s.name AS"
                 + " supplier,l.product_id,p.name AS product,u.name AS"
-                + " unit,u.unit_id,l.delivered_qty,l.damaged_qty,l.accepted_qty,l.unit_cost,b.batch_code"
+                + " unit,u.unit_id,l.delivered_qty,l.damaged_qty,l.accepted_qty,l.unit_cost,b.batch_id,b.batch_code"
                 + " FROM stock_receipts r JOIN suppliers s ON s.supplier_id=r.supplier_id JOIN"
                 + " stock_receipt_lines l ON l.receipt_id=r.receipt_id JOIN products p ON"
                 + " p.product_id=l.product_id JOIN units u ON u.unit_id=p.unit_id LEFT JOIN batches"
@@ -139,7 +139,7 @@ public final class Sql {
             "SELECT u.status,r.role_code FROM users u JOIN roles r ON u.role_id=r.role_id WHERE"
                     + " user_id=?";
     public static final String SELECT_BATCHES_39 =
-            "SELECT b.batch_id,b.batch_code,p.product_id,p.product_code,p.name,c.name AS"
+            "SELECT b.batch_id,b.batch_code,p.product_id,p.unit_id,p.product_code,p.name,c.name AS"
                 + " category,u.name AS"
                 + " unit,u.quantity_type,b.supplier_lot,b.manufactured_on,b.expires_on,COALESCE(SUM(m.quantity_delta),0)"
                 + " AS stock,CASE WHEN b.expires_on<CURRENT_DATE THEN 0 ELSE"
@@ -148,7 +148,7 @@ public final class Sql {
                 + " p.product_id=l.product_id JOIN categories c ON c.category_id=p.category_id JOIN"
                 + " units u ON u.unit_id=p.unit_id LEFT JOIN stock_movements m ON"
                 + " m.batch_id=b.batch_id GROUP BY"
-                + " b.batch_id,b.batch_code,p.product_id,p.product_code,p.name,c.name,u.name,u.quantity_type,b.supplier_lot,b.manufactured_on,b.expires_on"
+                + " b.batch_id,b.batch_code,p.product_id,p.unit_id,p.product_code,p.name,c.name,u.name,u.quantity_type,b.supplier_lot,b.manufactured_on,b.expires_on"
                 + " ORDER BY b.batch_id";
     public static final String SELECT_STOCK_RECEIPTS_40 =
             "SELECT r.receipt_id,r.receipt_code,s.name AS"
@@ -156,8 +156,10 @@ public final class Sql {
                     + " stock_receipts r JOIN suppliers s ON s.supplier_id=r.supplier_id ORDER BY"
                     + " r.receipt_id DESC";
     public static final String SELECT_STOCK_RECEIPT_LINES_41 =
-            "SELECT l.*,p.name FROM stock_receipt_lines l JOIN products p ON"
-                    + " p.product_id=l.product_id WHERE receipt_id=?";
+            "SELECT l.*,p.name,u.name AS unit,b.batch_code FROM stock_receipt_lines l JOIN products"
+                    + " p ON p.product_id=l.product_id JOIN units u ON u.unit_id=p.unit_id LEFT"
+                    + " JOIN batches b ON b.receipt_line_id=l.receipt_line_id WHERE l.receipt_id=?"
+                    + " ORDER BY l.receipt_line_id";
     public static final String SELECT_SUPPLIERS_42 =
             "SELECT supplier_id FROM suppliers WHERE supplier_id=? AND status='ACTIVE'";
     public static final String INSERT_STOCK_RECEIPTS_43 =
@@ -191,10 +193,12 @@ public final class Sql {
             "DELETE FROM stock_receipts WHERE receipt_id=?";
     public static final String SELECT_STOCK_COUNTS_54 =
             "SELECT"
-                + " c.count_id,c.count_code,c.counted_at,c.status,l.count_line_id,l.batch_id,b.batch_code,l.system_qty,l.actual_qty"
+                + " c.count_id,c.count_code,c.counted_at,c.status,l.count_line_id,l.batch_id,p.name,b.batch_code,l.system_qty,l.actual_qty"
                 + ",l.actual_qty-l.system_qty AS difference,l.reason"
                 + " FROM stock_counts c JOIN stock_count_lines l ON l.count_id=c.count_id JOIN"
-                + " batches b ON b.batch_id=l.batch_id ORDER BY c.count_id DESC";
+                + " batches b ON b.batch_id=l.batch_id JOIN stock_receipt_lines rl ON"
+                + " rl.receipt_line_id=b.receipt_line_id JOIN products p ON"
+                + " p.product_id=rl.product_id ORDER BY c.count_id DESC";
     public static final String INSERT_STOCK_COUNTS_55 =
             "INSERT INTO stock_counts(count_code,created_by,counted_at,status) VALUES"
                     + " (?,?,?,'DRAFT')";
@@ -324,4 +328,16 @@ public final class Sql {
                     + " GROUP BY b.batch_id,p.product_id,p.category_id,p.unit_id,p.name"
                     + ",p.product_code,b.batch_code,c.name,u.name,b.expires_on"
                     + " ORDER BY p.name,b.batch_id";
+    public static final String SELECT_ALL_PRICE_CHANGES =
+            "SELECT h.product_id,p.product_code,p.name,h.changed_at,h.old_price,h.new_price"
+                    + ",u.full_name FROM price_history h JOIN products p ON"
+                    + " p.product_id=h.product_id JOIN users u ON u.user_id=h.changed_by WHERE"
+                    + " h.changed_at<? ORDER BY p.name,h.product_id,h.changed_at"
+                    + ",h.price_history_id";
+    public static final String SELECT_PROMOTED_NAMES =
+            "SELECT pp.promotion_id,p.product_code,p.name FROM promotion_products pp JOIN products p"
+                    + " ON p.product_id=pp.product_id ORDER BY p.product_code";
+    public static final String SELECT_PRODUCT_UNITS =
+            "SELECT p.product_id,p.name,u.name AS unit FROM products p JOIN units u ON"
+                    + " u.unit_id=p.unit_id";
 }

@@ -41,7 +41,40 @@ public final class CatalogService {
                                             dao, id(row, "product_id"), LocalDateTime.now()));
                         }
                     }
+                    if (table.equals("promotions")) {
+                        addPromotedProducts(dao, rows);
+                    }
                     return rows;
+                });
+    }
+
+    /** Thêm mã PR001 và danh sách sản phẩm để xem, tìm và xuất chương trình khuyến mãi. */
+    private static void addPromotedProducts(StoreDao dao, List<Map<String, Object>> rows) {
+        Map<Long, StringBuilder> names = new LinkedHashMap<>();
+        for (var product : dao.list(Sql.SELECT_PROMOTED_NAMES)) {
+            var line = names.computeIfAbsent(id(product, "promotion_id"), key -> new StringBuilder());
+            line.append(line.isEmpty() ? "" : "; ")
+                    .append(product.get("product_code"))
+                    .append(' ')
+                    .append(product.get("name"));
+        }
+        for (var row : rows) {
+            long promotionId = id(row, "promotion_id");
+            row.put("promotion_code", String.format("PR%03d", promotionId));
+            row.put("products", names.getOrDefault(promotionId, new StringBuilder()).toString());
+        }
+    }
+
+    /** Tên và đơn vị của mọi sản phẩm, kể cả sản phẩm đã ngừng, để hiện trên phiếu nhập. */
+    public Map<Long, Map<String, Object>> productUnits(Session session) {
+        return database.read(
+                dao -> {
+                    AuthService.require(dao, session, "IM");
+                    Map<Long, Map<String, Object>> products = new LinkedHashMap<>();
+                    for (var row : dao.list(Sql.SELECT_PRODUCT_UNITS)) {
+                        products.put(id(row, "product_id"), row);
+                    }
+                    return products;
                 });
     }
 
@@ -74,6 +107,8 @@ public final class CatalogService {
                 dao -> {
                     AuthService.require(dao, session, spec.role());
                     Map<String, Object> values = new LinkedHashMap<>();
+                    Map<String, Object> old =
+                            recordId == null ? null : dao.findEntity(spec, recordId, true);
                     for (var field : spec.fields()) {
                         Object value = input.get(field.name());
                         if (field.kind().equals("optional")) {
@@ -108,12 +143,13 @@ public final class CatalogService {
                         }
                         if (field.kind().equals("ref")) {
                             String refKey = field.name();
-                            dao.reference(field.source(), refKey, value);
+                            // Giữ nguyên danh mục hoặc đơn vị cũ thì được, dù nó đã ngừng.
+                            if (old == null || id(old, refKey) != (Long) value) {
+                                dao.reference(field.source(), refKey, value);
+                            }
                         }
                         values.put(field.name(), value);
                     }
-                    Map<String, Object> old =
-                            recordId == null ? null : dao.findEntity(spec, recordId, true);
                     if (table.equals("products") && old != null) {
                         old.put(
                                 "current_price",

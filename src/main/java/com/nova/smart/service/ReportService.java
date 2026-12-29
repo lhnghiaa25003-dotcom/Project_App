@@ -39,7 +39,20 @@ public final class ReportService {
             Long unitId,
             Long categoryId,
             int days,
-            int top) {}
+            int top,
+            Long batchId) {
+        public Filter(
+                LocalDate from,
+                LocalDate to,
+                Long productId,
+                Long supplierId,
+                Long unitId,
+                Long categoryId,
+                int days,
+                int top) {
+            this(from, to, productId, supplierId, unitId, categoryId, days, top, null);
+        }
+    }
 
     /** Bộ lọc của báo cáo mức tồn kho; ô bỏ trống nghĩa là lấy tất cả. */
     public record StockFilter(Long productId, Long categoryId, Long batchId, Long unitId) {}
@@ -47,6 +60,38 @@ public final class ReportService {
     /** Bộ lọc của báo cáo doanh thu thuần; interval là DAY, WEEK hoặc MONTH. */
     public record RevenueFilter(
             LocalDate from, LocalDate to, Long productId, Long categoryId, String interval) {}
+
+    /** Giá đầu kỳ và từng lần đổi giá; productId bỏ trống thì lấy mọi sản phẩm, mỗi món một nhóm. */
+    public List<Map<String, Object>> priceHistory(
+            Session session, LocalDate from, LocalDate to, Long productId) {
+        check(from != null && to != null && !to.isBefore(from), "Khoảng ngày không hợp lệ.");
+        return database.read(
+                dao -> {
+                    AuthService.require(dao, session, "AD");
+                    LocalDateTime start = from.atStartOfDay();
+                    LocalDateTime end = to.plusDays(1).atStartOfDay();
+                    Map<Long, List<Map<String, Object>>> products = new LinkedHashMap<>();
+                    for (var row : dao.list(Sql.SELECT_ALL_PRICE_CHANGES, end)) {
+                        if (!matches(row, "product_id", productId)) {
+                            continue;
+                        }
+                        var changes =
+                                products.computeIfAbsent(
+                                        id(row, "product_id"), key -> new ArrayList<>());
+                        LocalDateTime moment =
+                                ((java.sql.Timestamp) row.get("changed_at")).toLocalDateTime();
+                        boolean isOpening = !moment.isAfter(start);
+                        if (isOpening) {
+                            // Chỉ giữ giá gần nhất trước kỳ làm giá đầu kỳ.
+                            changes.clear();
+                        }
+                        row.put("label", (isOpening ? start : moment).toString());
+                        row.put("value", row.get("new_price"));
+                        changes.add(row);
+                    }
+                    return products.values().stream().flatMap(List::stream).toList();
+                });
+    }
 
     /** So sánh tồn thực tế với tồn bán được, mỗi lô còn hàng một dòng. */
     public List<Map<String, Object>> stockLevels(Session session, StockFilter filter) {
@@ -199,6 +244,8 @@ public final class ReportService {
                                         end,
                                         filter.unitId());
                         return rows.stream()
+                                // Món không bán được cái nào trong kỳ thì không xếp hạng.
+                                .filter(r -> decimal(r.get("value")).signum() != 0)
                                 .filter(
                                         r ->
                                                 filter.categoryId() == null
@@ -235,6 +282,9 @@ public final class ReportService {
                                     && id(row, "product_id") != filter.productId()) {
                                 continue;
                             }
+                            if (!matches(row, "unit_id", filter.unitId())) {
+                                continue;
+                            }
                             row.put(
                                     "condition",
                                     expiry.isBefore(filter.from()) ? "ĐÃ HẾT HẠN" : "SẮP HẾT HẠN");
@@ -256,7 +306,7 @@ public final class ReportService {
                             "Báo cáo không hợp lệ.");
                     var rows = dao.list(Sql.SELECT_STOCK_RECEIPTS_4, filter.from(), filter.to());
                     Map<String, Map<String, Object>> grouped = new LinkedHashMap<>();
-                    Map<String, java.util.Set<Long>> receipts = new LinkedHashMap<>();
+                    Map<String, Map<Long, String>> receipts = new LinkedHashMap<>();
                     for (var row : rows) {
                         if (filter.productId() != null
                                 && id(row, "product_id") != filter.productId()) {
@@ -267,6 +317,11 @@ public final class ReportService {
                             continue;
                         }
                         if (filter.unitId() != null && id(row, "unit_id") != filter.unitId()) {
+                            continue;
+                        }
+                        if (filter.batchId() != null
+                                && (row.get("batch_id") == null
+                                        || id(row, "batch_id") != filter.batchId())) {
                             continue;
                         }
                         if (kind.equals("received")
@@ -327,8 +382,8 @@ public final class ReportService {
                                                                         decimal(
                                                                                 row.get(
                                                                                         "unit_cost"))))));
-                        receipts.computeIfAbsent(groupKey, key -> new java.util.HashSet<>())
-                                .add(id(row, "receipt_id"));
+                        receipts.computeIfAbsent(groupKey, key -> new LinkedHashMap<>())
+                                .put(id(row, "receipt_id"), text(row, "receipt_code"));
                     }
                     if (kind.equals("damage")) {
                         for (var supplier : dao.list(Sql.SELECT_SUPPLIERS_5)) {
@@ -361,7 +416,7 @@ public final class ReportService {
                                 empty.put("accepted", BigDecimal.ZERO);
                                 empty.put("purchase_value", BigDecimal.ZERO);
                                 grouped.put(label, empty);
-                                receipts.put(label, java.util.Set.of());
+                                receipts.put(label, Map.of());
                             }
                         }
                     }
@@ -397,7 +452,9 @@ public final class ReportService {
                                                     ? "accepted"
                                                     : "purchase_value"));
                         }
-                        row.put("receipt_count", receipts.get(entry.getKey()).size());
+                        var documents = receipts.get(entry.getKey());
+                        row.put("receipt_count", documents.size());
+                        row.put("receipt_code", String.join(", ", documents.values()));
                     }
                     return new ArrayList<>(grouped.values());
                 });

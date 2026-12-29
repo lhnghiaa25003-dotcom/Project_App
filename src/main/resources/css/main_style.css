@@ -209,3 +209,18 @@
 .check-box:selected .box { -fx-background-color: nova-blue; -fx-border-color: nova-blue; }
 .check-box:selected .mark { -fx-background-color: white; }
 .check-box:focus-visible .box { -fx-border-color: nova-night; }
+/* Biểu đồ giá nhiều sản phẩm: mỗi đường một màu. */
+.default-color1.chart-series-line { -fx-stroke: #1f7a69; -fx-stroke-width: 3; }
+.default-color1.chart-line-symbol { -fx-background-color: #1f7a69, white; -fx-background-insets: 0, 2.5; -fx-background-radius: 8; -fx-padding: 6; }
+.default-color2.chart-series-line { -fx-stroke: #b9813f; -fx-stroke-width: 3; }
+.default-color2.chart-line-symbol { -fx-background-color: #b9813f, white; -fx-background-insets: 0, 2.5; -fx-background-radius: 8; -fx-padding: 6; }
+.default-color3.chart-series-line { -fx-stroke: #8a4fbf; -fx-stroke-width: 3; }
+.default-color3.chart-line-symbol { -fx-background-color: #8a4fbf, white; -fx-background-insets: 0, 2.5; -fx-background-radius: 8; -fx-padding: 6; }
+.default-color4.chart-series-line { -fx-stroke: #c0392b; -fx-stroke-width: 3; }
+.default-color4.chart-line-symbol { -fx-background-color: #c0392b, white; -fx-background-insets: 0, 2.5; -fx-background-radius: 8; -fx-padding: 6; }
+.default-color5.chart-series-line { -fx-stroke: #0e7fa8; -fx-stroke-width: 3; }
+.default-color5.chart-line-symbol { -fx-background-color: #0e7fa8, white; -fx-background-insets: 0, 2.5; -fx-background-radius: 8; -fx-padding: 6; }
+.default-color6.chart-series-line { -fx-stroke: #6b7a1f; -fx-stroke-width: 3; }
+.default-color6.chart-line-symbol { -fx-background-color: #6b7a1f, white; -fx-background-insets: 0, 2.5; -fx-background-radius: 8; -fx-padding: 6; }
+.default-color7.chart-series-line { -fx-stroke: #5b6472; -fx-stroke-width: 3; }
+.default-color7.chart-line-symbol { -fx-background-color: #5b6472, white; -fx-background-insets: 0, 2.5; -fx-background-radius: 8; -fx-padding: 6; }

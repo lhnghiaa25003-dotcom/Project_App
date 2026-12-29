@@ -88,9 +88,13 @@ public final class MainController {
                     "net_total", "subtotal", "discount_total", "amount_received", "change_amount",
                     "refund_amount", "unit_cost", "purchase_value", "old_price", "new_price",
                     "sales", "refunds", "net_revenue");
+    private static final String[] RECEIPT_COLUMNS = {
+        "name", "batch_code", "unit", "delivered_qty", "damaged_qty", "accepted_qty", "unit_cost"
+    };
     private static final java.util.Set<String> BADGES =
             java.util.Set.of(
-                    "status", "condition_status", "movement_type", "assessment", "condition");
+                    "status", "condition_status", "movement_type", "assessment", "condition",
+                    "batch_status");
 
     /** Tên hiển thị của các mã lưu trong CSDL; dữ liệu lưu và xuất CSV vẫn giữ mã gốc. */
     private static final Map<String, String> CODES =
@@ -106,6 +110,7 @@ public final class MainController {
                     Map.entry("DAMAGED", "Hư hỏng"),
                     Map.entry("BROKEN", "Vỡ"),
                     Map.entry("EXPIRED", "Hết hạn"),
+                    Map.entry("EMPTY", "Hết hàng"),
                     Map.entry("CASH", "Tiền mặt"),
                     Map.entry("CARD", "Thẻ"),
                     Map.entry("RECEIPT", "Nhập kho"),
@@ -124,7 +129,7 @@ public final class MainController {
     private static final java.util.Set<String> CODED =
             java.util.Set.of(
                     "status", "condition_status", "movement_type", "payment_method",
-                    "quantity_type", "discount_type");
+                    "quantity_type", "discount_type", "batch_status");
 
     public void initializeApplication(Database database, Stage stage) {
         this.database = database;
@@ -205,6 +210,9 @@ public final class MainController {
             {"difference", "Chênh lệch"},
             {"source", "Chứng từ nguồn"},
             {"interval", "Khoảng hạn"},
+            {"batch_status", "Tình trạng lô"},
+            {"promotion_code", "Mã chương trình"},
+            {"products", "Sản phẩm áp dụng"},
             {"sales", "Tiền bán hoàn tất"},
             {"refunds", "Tiền hoàn xác nhận"},
             {"net_revenue", "Doanh thu thuần"}
@@ -408,6 +416,12 @@ public final class MainController {
             note.setText(Lang.t(description));
             note.setMinHeight(Region.USE_PREF_SIZE);
             root.setCenter(page);
+            // Mở màn hình từ một nút khác (ví dụ sau khi thanh toán) thì menu cũng sáng theo.
+            functions.stream()
+                    .filter(item -> item.getText().equals(Lang.t(title)))
+                    .filter(item -> !item.getStyleClass().contains("active"))
+                    .findFirst()
+                    .ifPresent(this::activate);
             Motion.enter(page, 0);
             return page;
         } catch (java.io.IOException error) {
@@ -1103,7 +1117,7 @@ public final class MainController {
             default ->
                     new String[] {
                         "name", "discount_type", "discount_value", "starts_at", "ends_at",
-                        "min_quantity", "status"
+                        "min_quantity", "status", "promotion_code", "products"
                     };
         };
     }
@@ -1119,8 +1133,13 @@ public final class MainController {
                                 field.label(),
                                 field.source().split(","),
                                 value == null ? null : value.toString());
-                case "ref" ->
-                        form.reference(field.name(), field.label(), field.source(), value, false);
+                case "ref" -> {
+                    form.reference(field.name(), field.label(), field.source(), value, false);
+                    if (old != null) {
+                        String shown = field.name().replace("_id", "");
+                        form.keepReference(field.name(), value, text(old, shown));
+                    }
+                }
                 default ->
                         form.text(
                                 field.name(),
@@ -1590,8 +1609,12 @@ public final class MainController {
     }
 
     private void returnDialog(Map<String, Object> slip, Map<String, Object> line) {
-        Form form = new Form("Phiếu trả một dòng hóa đơn");
         long lineId = slip == null ? id(line, "invoice_line_id") : id(slip, "invoice_line_id");
+        var eligible = sales.returnEligibility(session, lineId);
+        Form form = new Form("Phiếu trả một dòng hóa đơn");
+        form.addNode("Còn được trả", label(money(decimal(eligible.get("returnable"))), ""));
+        form.addNode(
+                "Đơn giá hoàn", label(money(decimal(eligible.get("unit_refund"))) + " VND", ""));
         form.text("quantity", "Số lượng trả", slip == null ? "1" : format(slip.get("quantity")));
         form.text("reason", "Lý do", slip == null ? "" : text(slip, "reason"));
         form.choice(
@@ -1663,7 +1686,39 @@ public final class MainController {
                         footer(button("Xuất CSV", "", () -> export(table.getItems()))));
     }
 
+    /** Cột hẹp lại để số giao, số hỏng và số nhận tốt hiện ngay, không phải cuộn ngang. */
+    private static void narrow(TableView<Map<String, Object>> table) {
+        for (var column : table.getColumns()) {
+            String key = column.getUserData().toString();
+            column.setPrefWidth(
+                    key.equals("name") ? 180 : key.equals("batch_code") ? 115 : 92);
+        }
+    }
+
+    /** Phiếu đã xác nhận chỉ xem: sản phẩm, lô, giá nhập, số giao, số hỏng và số nhận tốt. */
+    private void showReceipt(Map<String, Object> receipt) {
+        var rows = inventory.receiptLines(session, id(receipt, "receipt_id"));
+        rows.forEach(row -> row.remove("planned_qty"));
+        var table = table(rows);
+        arrange(table, RECEIPT_COLUMNS);
+        rename(table, "name", "Sản phẩm");
+        table.setPrefSize(640, 280);
+        narrow(table);
+        Form form = new Form("Phiếu nhập " + receipt.get("receipt_code"));
+        form.addNode("Nhà cung cấp", label(text(receipt, "supplier"), ""));
+        form.addNode(
+                "Ngày nhập", label(display("receipt_date", receipt.get("receipt_date")), ""));
+        form.addNode("Trạng thái", label("Đã xác nhận, chỉ xem", ""));
+        form.addNode("Chi tiết hàng nhập", table);
+        form.widen();
+        form.view();
+    }
+
     private void receiptDialog(Map<String, Object> receipt) {
+        if (receipt != null && !text(receipt, "status").equals("DRAFT")) {
+            showReceipt(receipt);
+            return;
+        }
         List<InventoryService.ReceiptLine> lines = new ArrayList<>();
         if (receipt != null) {
             for (var line : inventory.receiptLines(session, id(receipt, "receipt_id"))) {
@@ -1695,8 +1750,11 @@ public final class MainController {
                 "Ngày nhập",
                 receipt == null ? LocalDate.now() : date(receipt.get("receipt_date")));
         var table = table(receiptRows(lines));
-        table.setPrefHeight(250);
+        table.setPrefSize(640, 250);
+        arrange(table, RECEIPT_COLUMNS);
+        narrow(table);
         form.addNode("Chi tiết hàng nhập", table);
+        form.widen();
         form.addNode(
                 "Thao tác dòng",
                 new HBox(
@@ -1718,12 +1776,9 @@ public final class MainController {
                                     lines.remove(index);
                                     replaceTable(table, receiptRows(lines));
                                 })));
-        if (receipt != null && !text(receipt, "status").equals("DRAFT")) {
-            form.addNode(
-                    "Trạng thái", label("Đã xác nhận — dữ liệu chỉ đọc; lưu sẽ bị từ chối.", ""));
-        }
         form.show(
                 v -> {
+                    check(v.get("supplier") != null, "Chọn nhà cung cấp.");
                     inventory.saveReceipt(
                             session,
                             receipt == null ? null : id(receipt, "receipt_id"),
@@ -1736,16 +1791,21 @@ public final class MainController {
 
     private List<Map<String, Object>> receiptRows(List<InventoryService.ReceiptLine> lines) {
         List<Map<String, Object>> rows = new ArrayList<>();
+        var products = catalog.productUnits(session);
         int i = 0;
         for (var line : lines) {
+            var product = products.get(line.productId());
             var row = new LinkedHashMap<String, Object>();
             row.put("index", i++);
             row.put("product_id", line.productId());
-            row.put("planned_qty", line.planned());
+            row.put("name", product.get("name"));
+            row.put("unit", product.get("unit"));
             row.put("delivered_qty", line.delivered());
             row.put("damaged_qty", line.damaged());
+            row.put("accepted_qty", line.delivered().subtract(line.damaged()));
             row.put("unit_cost", line.cost());
             row.put("supplier_lot", line.lot());
+            row.put("manufactured_on", line.manufactured());
             row.put("expires_on", line.expires());
             rows.add(row);
         }
@@ -1760,7 +1820,6 @@ public final class MainController {
         Form form = new Form("Dòng hàng nhập");
         form.reference(
                 "product", "Sản phẩm", "products", old == null ? null : old.productId(), false);
-        form.text("planned", "Số lượng dự kiến", old == null ? "1" : format(old.planned()));
         form.text("delivered", "Số thực giao", old == null ? "1" : format(old.delivered()));
         form.text("damaged", "Số hỏng", old == null ? "0" : format(old.damaged()));
         form.text("cost", "Đơn giá nhập (VND)", old == null ? "0" : format(old.cost()));
@@ -1769,10 +1828,11 @@ public final class MainController {
         form.date("expiry", "Hạn dùng (tùy chọn)", old == null ? null : old.expires());
         form.show(
                 v -> {
+                    check(v.get("product") != null, "Chọn sản phẩm.");
                     var line =
                             new InventoryService.ReceiptLine(
                                     Long.parseLong(text(v, "product")),
-                                    decimal(v.get("planned")),
+                                    decimal(v.get("delivered")),
                                     decimal(v.get("delivered")),
                                     decimal(v.get("damaged")),
                                     decimal(v.get("cost")),
@@ -1791,6 +1851,8 @@ public final class MainController {
     private void replaceTable(
             TableView<Map<String, Object>> target, List<Map<String, Object>> rows) {
         var fresh = table(rows);
+        arrange(fresh, RECEIPT_COLUMNS);
+        narrow(fresh);
         target.getColumns().setAll(fresh.getColumns());
         target.setItems(fresh.getItems());
     }
@@ -1804,7 +1866,8 @@ public final class MainController {
                             + " nhận hàng hỏng hoặc hết hạn, sửa thông tin lô hoặc xóa lô chưa dùng.");
         var table = table(rows);
         arrange(
-                table, "name", "product_code", "batch_code", "unit", "stock", "sellable", "expires_on");
+                table, "name", "product_code", "batch_code", "unit", "stock", "sellable", "expires_on",
+                "batch_status");
         page.getChildren()
                 .addAll(
                         search(table, rows),
@@ -1863,6 +1926,10 @@ public final class MainController {
         form.text("note", "Lý do chi tiết", "");
         form.show(
                 v -> {
+                    if (!confirm("Ghi giảm tồn kho của lô này?")) {
+                        form.keepsOpen = true;
+                        return;
+                    }
                     inventory.writeoff(
                             session,
                             id(batch, "batch_id"),
@@ -1881,7 +1948,7 @@ public final class MainController {
                         "Phiếu tạo từ màn hình tồn kho sẽ ghi lại số tồn lúc đó. Nếu tồn đã đổi thì phải đếm lại."
                             + " Chênh lệch bằng số đếm trừ số ghi sổ, chỉ ghi nhận khi xác nhận.");
         var table = table(rows);
-        arrange(table, "count_code", "batch_code", "system_qty", "actual_qty", "difference", "status");
+        arrange(table, "count_code", "name", "batch_code", "system_qty", "actual_qty", "difference", "status");
         page.getChildren()
                 .addAll(
                         search(table, rows),
@@ -1921,10 +1988,25 @@ public final class MainController {
 
     private void countDialog(Map<String, Object> count, Map<String, Object> batch) {
         Form form = new Form("Phiếu kiểm kê");
+        Object recorded = count == null ? batch.get("stock") : count.get("system_qty");
+        form.addNode("Lô", label(text(count == null ? batch : count, "batch_code"), ""));
+        form.addNode("Tồn ghi sổ", label(money(decimal(recorded)), ""));
         form.text(
                 "actual",
                 "Số đếm thực tế",
-                count == null ? format(batch.get("stock")) : format(count.get("actual_qty")));
+                count == null ? "" : format(count.get("actual_qty")));
+        TextField actual = (TextField) form.controls.get("actual");
+        actual.setPromptText(Lang.t("Để trống nếu chưa đếm"));
+        Label difference = label("", "");
+        Runnable compare =
+                () ->
+                        difference.setText(
+                                actual.getText().matches("\\d+(\\.\\d+)?")
+                                        ? money(decimal(actual.getText()).subtract(decimal(recorded)))
+                                        : "");
+        actual.textProperty().addListener((source, before, now) -> compare.run());
+        compare.run();
+        form.addNode("Chênh lệch", difference);
         form.text("reason", "Lý do chênh lệch", count == null ? "" : text(count, "reason"));
         form.show(
                 v -> {
@@ -1932,7 +2014,7 @@ public final class MainController {
                             session,
                             count == null ? null : id(count, "count_id"),
                             id(count == null ? batch : count, "batch_id"),
-                            decimal(v.get("actual")),
+                            text(v, "actual").isBlank() ? null : decimal(text(v, "actual").trim()),
                             text(v, "reason"));
                     countPage();
                 });
@@ -1980,7 +2062,7 @@ public final class MainController {
     private void showReport(String kind, ReportForm form, VBox results) {
         var rows = form.run();
         var table = table(rows);
-        arrange(table, "label", "value", "assessment", "receipt_count");
+        arrange(table, "label", "name", "value", "assessment", "receipt_count", "receipt_code");
         rename(
                 table,
                 "value",
@@ -1988,6 +2070,7 @@ public final class MainController {
                     case "damage" -> "Tỷ lệ hỏng (%)";
                     case "best" -> "Số bán ròng";
                     case "price" -> "Giá bán";
+                    case "supplier" -> "Giá trị nhập VND";
                     default -> "Giá trị";
                 });
         table.setPrefHeight(200);
@@ -1997,15 +2080,43 @@ public final class MainController {
             title.setText(title.getText() + " · " + form.cboUnit.getValue().name());
         }
         var chart = chart(kind, rows);
-        VBox panel = new VBox(6, title, ReportCharts.scrollable(chart));
-        panel.getStyleClass().add("card");
+        Node panel = panel(title, chart);
+        if (kind.equals("supplier")) {
+            var counts =
+                    ReportCharts.bars(
+                            points(rows, rowLabels(rows, 1), "receipt_count"), null, this::money);
+            HBox both = new HBox(12, panel(label("Số phiếu nhập", "section"), counts), panel);
+            both.getChildren().forEach(side -> HBox.setHgrow(side, Priority.ALWAYS));
+            both.getChildren().forEach(side -> ((Region) side).setPrefWidth(400));
+            panel = both;
+            Motion.drawChart(counts, false);
+        }
         results.getChildren().setAll(panel);
+        if (kind.equals("price") && ReportCharts.hidesLines(priceLines(rows))) {
+            results.getChildren()
+                    .add(
+                            label(
+                                    "Biểu đồ vẽ 8 sản phẩm đổi giá nhiều nhất; bảng có đủ mọi sản phẩm.",
+                                    "muted"));
+        }
+        if (kind.equals("supplier")) {
+            BigDecimal value = sum(rows, "purchase_value");
+            results.getChildren()
+                    .add(
+                            label(
+                                    Lang.t("Phiếu đã xác nhận")
+                                            + ": "
+                                            + money(sum(rows, "receipt_count"))
+                                            + " · "
+                                            + Lang.t("Tổng giá trị nhập")
+                                            + ": "
+                                            + money(value)
+                                            + " VND",
+                                    "total-due"));
+        }
         if (kind.equals("revenue")) {
             rename(table, "label", "Kỳ");
-            BigDecimal total =
-                    rows.stream()
-                            .map(r -> decimal(r.get("net_revenue")))
-                            .reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal total = sum(rows, "net_revenue");
             results.getChildren()
                     .add(
                             label(
@@ -2021,10 +2132,44 @@ public final class MainController {
         Motion.drawChart(chart, kind.equals("price"));
     }
 
+    private static BigDecimal sum(List<Map<String, Object>> rows, String key) {
+        return rows.stream().map(r -> decimal(r.get(key))).reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    private static VBox panel(Label title, javafx.scene.chart.XYChart<String, Number> chart) {
+        VBox panel = new VBox(6, title, ReportCharts.scrollable(chart));
+        panel.getStyleClass().add("card");
+        return panel;
+    }
+
+    /** Mỗi sản phẩm một đường giá riêng; khóa trong là thời điểm hiệu lực. */
+    private Map<String, Map<String, BigDecimal>> priceLines(List<Map<String, Object>> rows) {
+        Map<String, Map<String, BigDecimal>> lines = new LinkedHashMap<>();
+        for (var row : rows) {
+            lines.computeIfAbsent(
+                            row.get("name") + " (" + row.get("product_code") + ")",
+                            key -> new LinkedHashMap<>())
+                    .put(
+                            moment(row.get("label"))
+                                    .truncatedTo(java.time.temporal.ChronoUnit.SECONDS)
+                                    .toString(),
+                            decimal(row.get("value")));
+        }
+        return lines;
+    }
+
     private javafx.scene.chart.XYChart<String, Number> chart(
             String kind, List<Map<String, Object>> rows) {
         return switch (kind) {
-            case "price" -> ReportCharts.line(points(rows, priceLabels(rows)), this::money);
+            case "price" -> {
+                var lines = priceLines(rows);
+                yield lines.size() > 1
+                        ? ReportCharts.lines(
+                                lines,
+                                at -> moment(at).format(MOMENT_SECONDS).replace(" ", "\n"),
+                                this::money)
+                        : ReportCharts.line(points(rows, priceLabels(rows), "value"), this::money);
+            }
             case "stock" -> {
                 Map<Long, String> names = productLabels(rows);
                 yield ReportCharts.pairs(
@@ -2048,10 +2193,10 @@ public final class MainController {
             case "revenue" ->
                     ReportCharts.bars(
                             totals(rows, row -> text(row, "label"), "net_revenue"), null, this::money);
-            case "best" -> ReportCharts.bars(points(rows, rowLabels(rows, 0)), null, this::money);
+            case "best" -> ReportCharts.bars(points(rows, rowLabels(rows, 0), "value"), null, this::money);
             // Nhãn ghép bằng " / " được xuống dòng để đứng vừa dưới cột.
-            case "received" -> ReportCharts.bars(points(rows, rowLabels(rows, 2)), null, this::money);
-            default -> ReportCharts.bars(points(rows, rowLabels(rows, 1)), null, this::money);
+            case "received" -> ReportCharts.bars(points(rows, rowLabels(rows, 2), "value"), null, this::money);
+            default -> ReportCharts.bars(points(rows, rowLabels(rows, 1), "value"), null, this::money);
         };
     }
 
@@ -2061,11 +2206,11 @@ public final class MainController {
 
     /** Mỗi dòng báo cáo là một điểm riêng trên biểu đồ, không cộng dồn. */
     private static Map<String, BigDecimal> points(
-            List<Map<String, Object>> rows, List<String> labels) {
+            List<Map<String, Object>> rows, List<String> labels, String valueKey) {
         Map<String, BigDecimal> points = new LinkedHashMap<>();
         List<String> names = ChartLabels.unique(labels);
         for (int i = 0; i < rows.size(); i++) {
-            points.put(names.get(i), decimal(rows.get(i).get("value")));
+            points.put(names.get(i), decimal(rows.get(i).get(valueKey)));
         }
         return points;
     }
@@ -2131,8 +2276,8 @@ public final class MainController {
     private String reportNote(String kind) {
         return switch (kind) {
             case "price" ->
-                    "Hiện giá đầu kỳ (nếu có) và từng lần đổi giá theo thời điểm hiệu lực của một sản"
-                        + " phẩm.";
+                    "Hiện giá đầu kỳ (nếu có) và từng lần đổi giá theo thời điểm hiệu lực. Mỗi sản phẩm"
+                        + " là một đường giá riêng.";
             case "best" ->
                     "Xếp hạng sản phẩm theo số bán hoàn tất trừ hàng trả đã xác nhận trong kỳ. Không tính"
                         + " hóa đơn đã hủy; chỉ so sánh các sản phẩm cùng đơn vị.";
@@ -2171,14 +2316,14 @@ public final class MainController {
         };
     }
 
-    /** Bộ lọc của tám báo cáo; mỗi loại chỉ hiện đúng các ô nêu trong Form 5. */
+    /** Bộ lọc của tám báo cáo: các ô trong Form 5, cộng ô Lô và Đơn vị mà Form 2A yêu cầu. */
     private final class ReportForm {
         private final String kind;
         private final FlowPane filters = new FlowPane(16, 10);
         private final DatePicker dtpFrom = new DatePicker(LocalDate.now().minusDays(30));
         private final DatePicker dtpTo = new DatePicker(LocalDate.now());
         private final ComboBox<Ref> cboProduct = referenceBox("products", null, true);
-        private final ComboBox<Ref> cboUnit = referenceBox("units", null, true);
+        private final ComboBox<Ref> cboUnit;
         private final ComboBox<Ref> cboSupplier;
         private final ComboBox<Ref> cboCategory;
         private final ComboBox<Ref> cboBatch = new ComboBox<>();
@@ -2188,6 +2333,8 @@ public final class MainController {
 
         ReportForm(String kind, Long chosenSupplier) {
             this.kind = kind;
+            // Bán chạy chỉ so sánh trong một đơn vị nên không có lựa chọn "Tất cả".
+            cboUnit = referenceBox("units", null, !kind.equals("best"));
             cboSupplier =
                     uses("supplier")
                             ? referenceBox("suppliers", chosenSupplier, true)
@@ -2229,7 +2376,9 @@ public final class MainController {
                 case "best" -> List.of("from", "to", "product", "unit", "category", "top");
                 case "stock" -> List.of("product", "category", "batch", "unit");
                 case "revenue" -> List.of("from", "to", "product", "category", "interval");
-                case "expiry" -> List.of("from", "to", "product", "days");
+                case "expiry" -> List.of("from", "to", "product", "days", "unit");
+                case "received" ->
+                        List.of("from", "to", "product", "supplier", "unit", "batch");
                 default -> List.of("from", "to", "product", "supplier", "unit");
             };
         }
@@ -2289,6 +2438,9 @@ public final class MainController {
                                         refId(cboCategory),
                                         refId(cboBatch),
                                         refId(cboUnit)));
+                case "price" ->
+                        reports.priceHistory(
+                                session, dtpFrom.getValue(), dtpTo.getValue(), refId(cboProduct));
                 case "revenue" ->
                         reports.netRevenue(
                                 session,
@@ -2311,7 +2463,8 @@ public final class MainController {
                                     refId(cboUnit),
                                     refId(cboCategory),
                                     days,
-                                    wholeNumber(txtTop)));
+                                    wholeNumber(txtTop),
+                                    refId(cboBatch)));
                 }
             };
         }
@@ -2369,6 +2522,7 @@ public final class MainController {
         private final GridPane grid;
         private final Map<String, Node> controls = new LinkedHashMap<>();
         private int row = 0;
+        private boolean keepsOpen;
 
         Form(String title) {
             try {
@@ -2392,7 +2546,9 @@ public final class MainController {
         }
 
         void addNode(String label, Node node) {
-            grid.add(caption(label), 0, row);
+            Label name = caption(label);
+            name.setMinWidth(Region.USE_PREF_SIZE);
+            grid.add(name, 0, row);
             grid.add(node, 1, row++);
             GridPane.setHgrow(node, Priority.ALWAYS);
         }
@@ -2432,6 +2588,28 @@ public final class MainController {
             addNode(title, box);
         }
 
+        /** Danh mục hoặc đơn vị đã ngừng không còn trong danh sách nhưng bản ghi cũ vẫn được giữ. */
+        @SuppressWarnings("unchecked")
+        void keepReference(String key, Object value, String name) {
+            var box = (ComboBox<Ref>) controls.get(key);
+            if (value != null && box.getValue() == null) {
+                box.getItems().add(new Ref(Long.parseLong(value.toString()), name));
+                box.setValue(box.getItems().getLast());
+            }
+        }
+
+        /** Nới rộng hộp thoại có bảng nhiều cột. */
+        void widen() {
+            ((ScrollPane) dialog.getDialogPane().getContent()).setPrefViewportWidth(900);
+        }
+
+        /** Chỉ xem: bỏ nút Lưu, còn nút Đóng. */
+        void view() {
+            dialog.getDialogPane().getButtonTypes().setAll(ButtonType.CLOSE);
+            nameButton(dialog.getDialogPane(), ButtonType.CLOSE, "Đóng");
+            dialog.showAndWait();
+        }
+
         void date(String key, String title, LocalDate value) {
             DatePicker picker = new DatePicker(value);
             controls.put(key, picker);
@@ -2461,8 +2639,11 @@ public final class MainController {
                                 }
                                 values.put(control.getKey(), value);
                             }
+                            keepsOpen = false;
                             save.accept(values);
-                            dialog.close();
+                            if (!keepsOpen) {
+                                dialog.close();
+                            }
                         } catch (Exception failure) {
                             error(failure);
                         }
@@ -2561,9 +2742,18 @@ public final class MainController {
         Alert alert = new Alert(Alert.AlertType.ERROR);
         dress(alert);
         alert.setHeaderText(Lang.t("Không thể thực hiện"));
-        alert.setContentText(
-                failure.getMessage() == null ? failure.toString() : Lang.t(failure.getMessage()));
+        alert.setContentText(Lang.t(explain(failure)));
         alert.showAndWait();
+    }
+
+    private static String explain(Exception failure) {
+        if (failure instanceof NumberFormatException) {
+            return "Hãy nhập số hợp lệ.";
+        }
+        if (failure instanceof java.time.format.DateTimeParseException) {
+            return "Ngày giờ phải theo dạng yyyy-MM-dd HH:mm.";
+        }
+        return failure.getMessage() == null ? failure.toString() : failure.getMessage();
     }
 
     private void info(String message) {
@@ -2618,10 +2808,12 @@ public final class MainController {
                         .map(
                                 v -> {
                                     String s = format(v);
-                                    if (s.startsWith("=")
+                                    boolean isNumber = v instanceof Number;
+                                    if (!isNumber
+                                            && (s.startsWith("=")
                                             || s.startsWith("+")
                                             || s.startsWith("-")
-                                            || s.startsWith("@")) {
+                                            || s.startsWith("@"))) {
                                         s = "'" + s;
                                     }
                                     return "\"" + s.replace("\"", "\"\"") + "\"";
@@ -2639,25 +2831,30 @@ public final class MainController {
         double height = job.getJobSettings().getPageLayout().getPrintableHeight();
         StringBuilder text = new StringBuilder(Lang.t(title) + "\nNOVA Retail Store\n\n");
         for (var entry : header.entrySet()) {
-            if (!entry.getKey().endsWith("_id")) {
-                text.append(columnName(entry.getKey()))
+            String key = entry.getKey();
+            if (entry.getValue() != null && !key.endsWith("_id") && !key.endsWith("_by")) {
+                text.append(columnName(key))
                         .append(": ")
-                        .append(format(entry.getValue()))
+                        .append(display(key, entry.getValue()))
                         .append('\n');
             }
         }
         text.append(Lang.t("\nCHI TIẾT\n"));
         for (var row : rows) {
-            text.append(row.getOrDefault("name", ""))
-                    .append(Lang.t(" | SL "))
-                    .append(format(row.get("quantity")))
-                    .append(Lang.t(" | Đơn giá "))
-                    .append(format(row.get("unit_price")))
-                    .append(Lang.t(" | Giảm "))
-                    .append(format(row.get("discount_amount")))
-                    .append(Lang.t(" | Thành tiền "))
-                    .append(format(row.get("net_amount")))
-                    .append('\n');
+            text.append(row.getOrDefault("name", ""));
+            for (String[] part :
+                    new String[][] {
+                        {" | SL ", "quantity"},
+                        {" | Đơn giá ", "unit_price"},
+                        {" | Giảm ", "discount_amount"},
+                        {" | Thành tiền ", "net_amount"},
+                        {" | Hoàn tiền ", "refund_amount"}
+                    }) {
+                if (row.get(part[1]) != null) {
+                    text.append(Lang.t(part[0])).append(display(part[1], row.get(part[1])));
+                }
+            }
+            text.append('\n');
         }
         String[] lines = text.toString().split("\n");
         int perPage = Math.max(10, (int) (height / 22) - 7);

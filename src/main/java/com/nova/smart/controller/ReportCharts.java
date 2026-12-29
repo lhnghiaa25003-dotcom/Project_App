@@ -1,5 +1,8 @@
 package com.nova.smart.controller;
 
+import com.nova.smart.util.ChartLabels;
+
+import javafx.collections.FXCollections;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.chart.BarChart;
@@ -9,12 +12,16 @@ import javafx.scene.chart.NumberAxis;
 import javafx.scene.chart.XYChart;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
+import javafx.scene.control.Tooltip;
 import javafx.scene.layout.Pane;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.util.StringConverter;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -22,6 +29,8 @@ import java.util.function.Function;
 /** Biểu đồ của các báo cáo, vẽ theo mẫu trong Form 5: cột xanh dương và xanh lá, có ghi giá trị. */
 final class ReportCharts {
     private static final int MAX_VALUE_LABELS = 14;
+    private static final int MAX_LINES = 8;
+    private static final double LINE_POINT_WIDTH = 90;
     private static final double BAR_WIDTH = 64;
     private static final double CATEGORY_WIDTH = 150;
 
@@ -34,6 +43,42 @@ final class ReportCharts {
                 new LineChart<>(new CategoryAxis(), axis(List.of(values), false));
         prepare(chart);
         chart.getData().add(series("", values));
+        showValues(chart, format);
+        return chart;
+    }
+
+    static boolean hidesLines(Map<String, ?> lines) {
+        return lines.size() > MAX_LINES;
+    }
+
+    /** Mỗi sản phẩm một đường giá, các thời điểm xếp theo thứ tự thời gian trên cùng một trục. */
+    static XYChart<String, Number> lines(
+            Map<String, Map<String, BigDecimal>> lines,
+            Function<String, String> momentName,
+            Function<BigDecimal, String> format) {
+        List<Map.Entry<String, Map<String, BigDecimal>>> shown =
+                lines.entrySet().stream()
+                        .sorted(Comparator.comparingInt(line -> -line.getValue().size()))
+                        .limit(MAX_LINES)
+                        .toList();
+        List<String> moments =
+                shown.stream()
+                        .flatMap(line -> line.getValue().keySet().stream())
+                        .distinct()
+                        .sorted(Comparator.comparing(LocalDateTime::parse))
+                        .toList();
+        List<String> names = ChartLabels.unique(moments.stream().map(momentName).toList());
+        CategoryAxis axis = new CategoryAxis(FXCollections.observableArrayList(names));
+        LineChart<String, Number> chart =
+                new LineChart<>(axis, axis(shown.stream().map(Map.Entry::getValue).toList(), false));
+        prepare(chart);
+        chart.setLegendVisible(true);
+        for (var line : shown) {
+            Map<String, BigDecimal> points = new LinkedHashMap<>();
+            line.getValue().forEach((at, price) -> points.put(names.get(moments.indexOf(at)), price));
+            chart.getData().add(series(line.getKey(), points));
+        }
+        chart.setMinWidth(LINE_POINT_WIDTH * names.size());
         showValues(chart, format);
         return chart;
     }
@@ -164,6 +209,23 @@ final class ReportCharts {
                                 return new BigDecimal(text);
                             }
                         });
+        if (chart instanceof LineChart && chart.getData().size() > 1) {
+            // Nhiều đường thì chữ đè lên nhau, nên giá hiện khi rê chuột vào từng điểm.
+            for (var series : chart.getData()) {
+                for (var point : series.getData()) {
+                    BigDecimal price = new BigDecimal(point.getYValue().toString());
+                    Tooltip.install(
+                            point.getNode(),
+                            new Tooltip(
+                                    series.getName()
+                                            + "\n"
+                                            + point.getXValue().replace("\n", " ")
+                                            + ": "
+                                            + format.apply(price)));
+                }
+            }
+            return;
+        }
         int points = chart.getData().stream().mapToInt(series -> series.getData().size()).sum();
         if (points > MAX_VALUE_LABELS) {
             return;

@@ -254,6 +254,30 @@ public final class SalesService {
                 });
     }
 
+    /** Kiểm tra điều kiện trả của một dòng hóa đơn: số còn được trả và đơn giá hoàn đã giảm. */
+    public Map<String, Object> returnEligibility(Session session, long lineId) {
+        return database.read(
+                dao -> {
+                    AuthService.require(dao, session, "SP");
+                    var line = dao.one(Sql.SELECT_INVOICE_LINES_32, lineId);
+                    check(
+                            "COMPLETED".equals(line.get("status")),
+                            "Không thể trả hàng của hóa đơn đã hủy.");
+                    BigDecimal sold = decimal(line.get("quantity"));
+                    BigDecimal returned =
+                            decimal(dao.one(Sql.SELECT_ITEM_RETURNS_33, lineId).get("qty"));
+                    check(
+                            sold.compareTo(returned) > 0,
+                            "Dòng này đã trả hết, không còn số lượng để trả.");
+                    Map<String, Object> result = new LinkedHashMap<>();
+                    result.put("returnable", sold.subtract(returned));
+                    result.put(
+                            "unit_refund",
+                            decimal(line.get("net_amount")).divide(sold, 0, RoundingMode.HALF_UP));
+                    return result;
+                });
+    }
+
     public long saveReturn(
             Session session,
             Long returnId,
