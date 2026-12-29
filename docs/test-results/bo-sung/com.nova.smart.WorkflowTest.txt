@@ -1,0 +1,4 @@
+-------------------------------------------------------------------------------
+Test set: com.nova.smart.WorkflowTest
+-------------------------------------------------------------------------------
+Tests run: 34, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 13.58 s -- in com.nova.smart.WorkflowTest
