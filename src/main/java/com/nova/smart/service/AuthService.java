@@ -1,6 +1,9 @@
 package com.nova.smart.service;
 
-import static com.nova.smart.util.Rules.*;
+import static com.nova.smart.util.Rules.check;
+import static com.nova.smart.util.Rules.id;
+import static com.nova.smart.util.Rules.required;
+import static com.nova.smart.util.Rules.text;
 
 import com.nova.smart.config.Database;
 import com.nova.smart.dao.Sql;

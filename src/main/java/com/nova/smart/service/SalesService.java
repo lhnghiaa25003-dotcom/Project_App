@@ -1,7 +1,18 @@
 package com.nova.smart.service;
 
-import static com.nova.smart.service.InventoryService.*;
-import static com.nova.smart.util.Rules.*;
+import static com.nova.smart.service.InventoryService.balance;
+import static com.nova.smart.service.InventoryService.draft;
+import static com.nova.smart.service.InventoryService.localDate;
+import static com.nova.smart.service.InventoryService.lockBatch;
+import static com.nova.smart.service.InventoryService.movement;
+import static com.nova.smart.util.Rules.check;
+import static com.nova.smart.util.Rules.code;
+import static com.nova.smart.util.Rules.decimal;
+import static com.nova.smart.util.Rules.id;
+import static com.nova.smart.util.Rules.money;
+import static com.nova.smart.util.Rules.quantity;
+import static com.nova.smart.util.Rules.required;
+import static com.nova.smart.util.Rules.text;
 
 import com.nova.smart.config.Database;
 import com.nova.smart.dao.Sql;

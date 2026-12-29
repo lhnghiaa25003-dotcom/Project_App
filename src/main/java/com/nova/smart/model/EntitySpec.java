@@ -48,7 +48,7 @@ public record EntitySpec(String table, String key, String title, String role, Li
                         "AD",
                         List.of(
                                 f("product_code", "Mã sản phẩm", "text", ""),
-                                f("barcode", "Mã vạch (không bắt buộc)", "optional", ""),
+                                f("barcode", "Mã vạch", "text", ""),
                                 f("name", "Tên sản phẩm", "text", ""),
                                 f("category_id", "Danh mục", "ref", "categories"),
                                 f("unit_id", "Đơn vị tính", "ref", "units"),

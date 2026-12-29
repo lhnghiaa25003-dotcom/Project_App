@@ -1,6 +1,11 @@
 package com.nova.smart.service;
 
-import static com.nova.smart.util.Rules.*;
+import static com.nova.smart.util.Rules.check;
+import static com.nova.smart.util.Rules.decimal;
+import static com.nova.smart.util.Rules.id;
+import static com.nova.smart.util.Rules.quantity;
+import static com.nova.smart.util.Rules.required;
+import static com.nova.smart.util.Rules.text;
 
 import com.nova.smart.config.Database;
 import com.nova.smart.dao.Sql;
@@ -166,7 +171,7 @@ public final class CatalogService {
                                                                             product.get(
                                                                                     "current_price")))
                                                     <= 0,
-                                    "Giảm cố định vượt giá sản phẩm.");
+                                    "Giảm cố định vượt giá sản phẩm: " + product.get("name"));
                         }
                     }
                     long saved;
@@ -202,6 +207,15 @@ public final class CatalogService {
                 });
     }
 
+    /** Sản phẩm đang bán kèm mã, danh mục và giá để chọn nhanh cho chương trình khuyến mãi. */
+    public List<Map<String, Object>> promotionChoices(Session session) {
+        return database.read(
+                dao -> {
+                    AuthService.require(dao, session, "SM");
+                    return dao.list(Sql.SELECT_PROMOTION_CHOICES);
+                });
+    }
+
     public List<Long> promotionProducts(Session session, long promotionId) {
         return database.read(
                 dao -> {
@@ -218,6 +232,29 @@ public final class CatalogService {
                 dao -> {
                     AuthService.require(dao, session, "AD");
                     dao.run(Sql.UPDATE_USERS_77, hash, LocalDateTime.now(), userId);
+                    return null;
+                });
+    }
+
+    /** Khóa tài khoản đang hoạt động hoặc mở lại tài khoản đã khóa; lịch sử được giữ nguyên. */
+    public void toggleAccount(Session session, long userId) {
+        EntitySpec spec = EntitySpec.get("users");
+        database.tx(
+                dao -> {
+                    AuthService.require(dao, session, spec.role());
+                    var account = dao.findEntity(spec, userId, true);
+                    boolean isActive = text(account, "status").equals("ACTIVE");
+                    if (isActive) {
+                        protectLastAdmin(dao, userId, null, "LOCKED");
+                    }
+                    dao.updateEntity(
+                            spec,
+                            userId,
+                            Map.of(
+                                    "status",
+                                    isActive ? "LOCKED" : "ACTIVE",
+                                    "updated_at",
+                                    LocalDateTime.now()));
                     return null;
                 });
     }

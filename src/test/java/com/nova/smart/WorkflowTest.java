@@ -127,6 +127,8 @@ class WorkflowTest {
                 Map.of(
                         "product_code",
                         code,
+                        "barcode",
+                        "893" + code,
                         "name",
                         "Test product",
                         "category_id",
@@ -680,5 +682,132 @@ class WorkflowTest {
                                                 + " VALUES (1,3,'RECEIPT',1,1,999)");
                                     return null;
                                 }));
+    }
+
+    /** Form 10, TC-127 và TC-128: tồn thực tế và tồn bán được theo sản phẩm, lô, danh mục. */
+    @Test
+    void stockLevelsSeparateSaleableStockAndFilterByBatch() {
+        inventory.confirmReceipt(im, receipt("5", "0"));
+        long expired =
+                inventory.inventory(im).stream()
+                        .mapToLong(r -> id(r, "batch_id"))
+                        .max()
+                        .orElseThrow();
+        inventory.editBatch(
+                im, expired, "OLD", LocalDate.now().minusDays(9), LocalDate.now().minusDays(1));
+        var product = reports.stockLevels(im, new ReportService.StockFilter(1L, null, null, null));
+        assertEquals(0, total(product, "stock").compareTo(n("103")));
+        assertEquals(0, total(product, "sellable").compareTo(n("98")));
+        var batch = reports.stockLevels(im, new ReportService.StockFilter(null, null, expired, null));
+        assertEquals(1, batch.size());
+        assertEquals(0, total(batch, "stock").compareTo(n("5")));
+        assertTrue(
+                reports.stockLevels(im, new ReportService.StockFilter(1L, 2L, null, null)).isEmpty());
+        assertTrue(
+                reports.stockLevels(im, new ReportService.StockFilter(null, null, null, 2L)).stream()
+                        .allMatch(r -> id(r, "unit_id") == 2));
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                        reports.stockLevels(
+                                sm, new ReportService.StockFilter(null, null, null, null)));
+    }
+
+    /** Form 10, TC-183 đến TC-186: doanh thu trừ tiền hoàn, bỏ hóa đơn hủy và phiếu trả nháp. */
+    @Test
+    void netRevenueDeductsConfirmedRefundsOnly() {
+        long invoice = sale(1, "3");
+        sales.cancel(sp, sale(3, "2"), "Sai");
+        BigDecimal paid = n("94500");
+        assertEquals(0, total(revenue(1L, "DAY"), "net_revenue").compareTo(paid));
+        long slip = sales.saveReturn(sp, null, line(invoice), n("1"), "Trả", "SELLABLE");
+        assertEquals(0, total(revenue(1L, "DAY"), "net_revenue").compareTo(paid));
+        sales.confirmReturn(sp, slip);
+        for (String interval : List.of("DAY", "WEEK", "MONTH")) {
+            var rows = revenue(null, interval);
+            assertEquals(1, rows.size());
+            assertEquals(0, total(rows, "sales").compareTo(paid));
+            assertEquals(0, total(rows, "refunds").compareTo(n("31500")));
+            assertEquals(0, total(rows, "net_revenue").compareTo(n("63000")));
+        }
+        assertTrue(revenue(3L, "DAY").isEmpty());
+        assertThrows(IllegalArgumentException.class, () -> revenue(null, "YEAR"));
+    }
+
+    private List<Map<String, Object>> revenue(Long product, String interval) {
+        return reports.netRevenue(
+                sm,
+                new ReportService.RevenueFilter(
+                        LocalDate.now().minusDays(1), LocalDate.now(), product, null, interval));
+    }
+
+    private BigDecimal total(List<Map<String, Object>> rows, String key) {
+        return rows.stream().map(r -> decimal(r.get(key))).reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    /** Form 10, TC-129 đến TC-131: chia khoảng hạn dùng và tách hàng đã hết hạn. */
+    @Test
+    void expiryAlertsGroupBatchesByInterval() {
+        var rows =
+                reports.report(
+                        im,
+                        "expiry",
+                        new ReportService.Filter(
+                                LocalDate.now(), LocalDate.now(), 1L, null, null, null, 30, 10));
+        assertEquals("0-7", rows.getFirst().get("interval"));
+        inventory.editBatch(im, 1, "X", LocalDate.now().minusDays(9), LocalDate.now().plusDays(8));
+        assertEquals("8-14", expiryInterval(30));
+        assertEquals("8-10", expiryInterval(10));
+        inventory.editBatch(im, 1, "X", LocalDate.now().minusDays(9), LocalDate.now().minusDays(1));
+        assertEquals("EXPIRED", expiryInterval(30));
+    }
+
+    private Object expiryInterval(int days) {
+        return reports.report(
+                        im,
+                        "expiry",
+                        new ReportService.Filter(
+                                LocalDate.now(), LocalDate.now(), 1L, null, null, null, days, 10))
+                .getFirst()
+                .get("interval");
+    }
+
+    /** Form 10, TC-023, TC-024 và TC-029: khóa rồi mở lại tài khoản. */
+    @Test
+    void accountCanBeLockedAndReactivatedButNotTheLastAdmin() {
+        catalog.toggleAccount(admin, sp.userId());
+        assertThrows(IllegalArgumentException.class, () -> auth.login("sales", "Nova@12345"));
+        catalog.toggleAccount(admin, sp.userId());
+        assertEquals("SP", auth.login("sales", "Nova@12345").role());
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> catalog.toggleAccount(admin, admin.userId()));
+    }
+
+    /** Form 10, TC-056 và TC-102: mã vạch bắt buộc, sổ biến động ghi chứng từ nguồn. */
+    @Test
+    void barcodeIsRequiredAndMovementsNameTheirSource() {
+        var product = product("NOBAR");
+        product.remove("barcode");
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> catalog.save(admin, "products", null, product, "", List.of()));
+        long invoice = sale(1, "1");
+        var latest = inventory.movements(im).getFirst();
+        assertEquals(
+                sales.invoices(sp).stream()
+                        .filter(r -> id(r, "invoice_id") == invoice)
+                        .findFirst()
+                        .orElseThrow()
+                        .get("invoice_code"),
+                latest.get("source"));
+    }
+
+    @Test
+    void chartKeepsOnePointForEachRepeatedLabel() {
+        assertEquals(
+                List.of("17:04", "17:04 (2)", "17:05", "17:04 (3)"),
+                com.nova.smart.util.ChartLabels.unique(
+                        List.of("17:04", "17:04", "17:05", "17:04")));
     }
 }

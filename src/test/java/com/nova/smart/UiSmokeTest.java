@@ -30,6 +30,9 @@ class UiSmokeTest {
     @Test
     void buildsEveryRoleScreenAndCapturesLayouts() throws Exception {
         CompletableFuture<Void> completed = new CompletableFuture<>();
+        // Ảnh được chụp ngay khi mở màn hình nên phải tắt chuyển động.
+        System.setProperty("nova.reduceMotion", "true");
+        System.setProperty("nova.lang", "vi");
         Platform.startup(() -> {});
         Platform.runLater(
                 () -> {
@@ -98,12 +101,14 @@ class UiSmokeTest {
                                     {"inventory", "reportPage", "damage"},
                                     {"inventory", "reportPage", "received"},
                                     {"inventory", "reportPage", "supplier"},
+                                    {"inventory", "reportPage", "stock"},
                                     {"inventory", "reportPage", "expiry"},
                                     {"sales", "posPage"},
                                     {"sales", "invoicePage"},
                                     {"sales", "returnPage"},
                                     {"manager", "catalogPage", "promotions"},
-                                    {"manager", "reportPage", "best"}
+                                    {"manager", "reportPage", "best"},
+                                    {"manager", "reportPage", "revenue"}
                                 }) {
                             identity.set(
                                     controller,
@@ -128,8 +133,11 @@ class UiSmokeTest {
                                                 ((javafx.scene.layout.BorderPane) view).getCenter();
                                 javafx.scene.layout.FlowPane filters =
                                         (javafx.scene.layout.FlowPane) content.getChildren().get(2);
-                                for (var node : filters.getChildren()) {
+                                filters.applyCss();
+                                for (var node : filters.lookupAll(".combo-box")) {
                                     if (node instanceof javafx.scene.control.ComboBox<?> combo
+                                            && !scenario[2].equals("stock")
+                                            && !scenario[2].equals("revenue")
                                             && combo.getItems().size() > 1) {
                                         combo.getSelectionModel().select(1);
                                     }

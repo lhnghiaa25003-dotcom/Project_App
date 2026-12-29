@@ -191,7 +191,8 @@ public final class Sql {
             "DELETE FROM stock_receipts WHERE receipt_id=?";
     public static final String SELECT_STOCK_COUNTS_54 =
             "SELECT"
-                + " c.count_id,c.count_code,c.counted_at,c.status,l.count_line_id,l.batch_id,b.batch_code,l.system_qty,l.actual_qty,l.reason"
+                + " c.count_id,c.count_code,c.counted_at,c.status,l.count_line_id,l.batch_id,b.batch_code,l.system_qty,l.actual_qty"
+                + ",l.actual_qty-l.system_qty AS difference,l.reason"
                 + " FROM stock_counts c JOIN stock_count_lines l ON l.count_id=c.count_id JOIN"
                 + " batches b ON b.batch_id=l.batch_id ORDER BY c.count_id DESC";
     public static final String INSERT_STOCK_COUNTS_55 =
@@ -223,10 +224,21 @@ public final class Sql {
     public static final String SELECT_STOCK_MOVEMENTS_67 =
             "SELECT"
                 + " m.movement_id,b.batch_code,p.name,m.movement_type,m.quantity_delta,m.occurred_at,u.full_name"
+                + ",COALESCE(sr.receipt_code,iv.invoice_code,ir.return_code,sc.count_code,wo.note)"
+                + " AS source"
                 + " FROM stock_movements m JOIN batches b ON b.batch_id=m.batch_id JOIN"
                 + " stock_receipt_lines l ON l.receipt_line_id=b.receipt_line_id JOIN products p ON"
-                + " p.product_id=l.product_id JOIN users u ON u.user_id=m.performed_by ORDER BY"
-                + " movement_id DESC";
+                + " p.product_id=l.product_id JOIN users u ON u.user_id=m.performed_by LEFT JOIN"
+                + " stock_receipt_lines rl ON rl.receipt_line_id=m.receipt_line_id LEFT JOIN"
+                + " stock_receipts sr ON sr.receipt_id=rl.receipt_id LEFT JOIN sale_allocations sa"
+                + " ON sa.sale_allocation_id=m.sale_allocation_id LEFT JOIN invoice_lines il ON"
+                + " il.invoice_line_id=sa.invoice_line_id LEFT JOIN invoices iv ON"
+                + " iv.invoice_id=il.invoice_id LEFT JOIN return_allocations ra ON"
+                + " ra.return_allocation_id=m.return_allocation_id LEFT JOIN item_returns ir ON"
+                + " ir.return_id=ra.return_id LEFT JOIN stock_count_lines cl ON"
+                + " cl.count_line_id=m.count_line_id LEFT JOIN stock_counts sc ON"
+                + " sc.count_id=cl.count_id LEFT JOIN stock_writeoffs wo ON"
+                + " wo.writeoff_id=m.writeoff_id ORDER BY m.movement_id DESC";
     public static final String SELECT_STOCK_MOVEMENTS_68 =
             "SELECT COALESCE(SUM(quantity_delta),0) AS qty FROM stock_movements WHERE batch_id=?";
     public static final String SELECT_BATCHES_69 =
@@ -239,7 +251,7 @@ public final class Sql {
     public static final String SELECT_PRODUCTS_71 =
             "SELECT product_id FROM products WHERE unit_id=?";
     public static final String SELECT_PRODUCTS_72 =
-            "SELECT current_price FROM products WHERE product_id=? AND status='ACTIVE'";
+            "SELECT name,current_price FROM products WHERE product_id=? AND status='ACTIVE'";
     public static final String INSERT_PRICE_HISTORY_73 =
             "INSERT INTO price_history(product_id,changed_by,old_price,new_price,changed_at) VALUES"
                     + " (?,?,?,?,?)";
@@ -249,6 +261,10 @@ public final class Sql {
             "INSERT INTO promotion_products VALUES (?,?)";
     public static final String SELECT_PROMOTION_PRODUCTS_76 =
             "SELECT product_id FROM promotion_products WHERE promotion_id=?";
+    public static final String SELECT_PROMOTION_CHOICES =
+            "SELECT p.product_id,p.name,p.product_code,p.barcode,p.current_price,c.name AS category"
+                + " FROM products p JOIN categories c ON c.category_id=p.category_id"
+                + " WHERE p.status='ACTIVE' ORDER BY p.name";
     public static final String UPDATE_USERS_77 =
             "UPDATE users SET password_hash=?,updated_at=? WHERE user_id=?";
     public static final String SELECT_LOGIN_EVENTS_78 =
@@ -280,4 +296,32 @@ public final class Sql {
     public static final String SELECT_USERS_90 =
             "SELECT user_id FROM users u JOIN roles r ON r.role_id=u.role_id WHERE r.role_code='AD'"
                     + " AND u.status='ACTIVE' AND u.user_id<>?";
+
+    public static final String SELECT_REVENUE_SALES =
+            "SELECT i.sold_at AS moment,l.net_amount AS amount,l.product_id,p.category_id FROM"
+                    + " invoice_lines l JOIN invoices i ON i.invoice_id=l.invoice_id JOIN products p"
+                    + " ON p.product_id=l.product_id WHERE i.status='COMPLETED' AND i.sold_at>=?"
+                    + " AND i.sold_at<?";
+    public static final String SELECT_REVENUE_REFUNDS =
+            "SELECT r.confirmed_at AS moment,r.refund_amount AS amount,l.product_id,p.category_id"
+                    + " FROM item_returns r JOIN invoice_lines l ON"
+                    + " l.invoice_line_id=r.invoice_line_id JOIN invoices i ON"
+                    + " i.invoice_id=l.invoice_id JOIN products p ON p.product_id=l.product_id"
+                    + " WHERE r.status='CONFIRMED' AND i.status='COMPLETED' AND r.confirmed_at>=?"
+                    + " AND r.confirmed_at<?";
+    public static final String SELECT_STOCK_LEVELS =
+            "SELECT b.batch_id,p.product_id,p.category_id,p.unit_id,p.name,p.product_code"
+                    + ",b.batch_code,c.name AS category,u.name AS unit,b.expires_on"
+                    + ",COALESCE(SUM(m.quantity_delta),0) AS stock"
+                    + ",CASE WHEN b.expires_on<CURRENT_DATE THEN 0"
+                    + " ELSE COALESCE(SUM(m.quantity_delta),0) END AS sellable"
+                    + " FROM batches b"
+                    + " JOIN stock_receipt_lines l ON l.receipt_line_id=b.receipt_line_id"
+                    + " JOIN products p ON p.product_id=l.product_id"
+                    + " JOIN categories c ON c.category_id=p.category_id"
+                    + " JOIN units u ON u.unit_id=p.unit_id"
+                    + " LEFT JOIN stock_movements m ON m.batch_id=b.batch_id"
+                    + " GROUP BY b.batch_id,p.product_id,p.category_id,p.unit_id,p.name"
+                    + ",p.product_code,b.batch_code,c.name,u.name,b.expires_on"
+                    + " ORDER BY p.name,b.batch_id";
 }

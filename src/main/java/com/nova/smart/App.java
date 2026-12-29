@@ -2,6 +2,7 @@ package com.nova.smart;
 
 import com.nova.smart.config.Database;
 import com.nova.smart.controller.MainController;
+import com.nova.smart.controller.Logo;
 
 import javafx.application.Application;
 import javafx.fxml.FXMLLoader;
@@ -19,7 +20,7 @@ public final class App extends Application {
         scene.getStylesheets().add(App.class.getResource("/css/main_style.css").toExternalForm());
         MainController controller = loader.getController();
         controller.initializeApplication(database, stage);
-        stage.setTitle("NOVA Smart — Quản lý bán hàng & kho");
+        Logo.window(stage);
         stage.setMinWidth(1050);
         stage.setMinHeight(700);
         stage.setScene(scene);
