@@ -1890,11 +1890,16 @@ public final class MainController {
                                                 "Xóa lô chưa dùng",
                                                 "",
                                                 () -> {
-                                                    if (confirm("Xóa lô chưa có giao dịch?")) {
+                                                    var batch = selected(table);
+                                                    if (confirm(
+                                                            "Xóa lô "
+                                                                    + batch.get("batch_code")
+                                                                    + "? Chỉ xóa được lô chưa có"
+                                                                    + " giao dịch.")) {
                                                         inventory.deleteBatch(
-                                                                session,
-                                                                id(selected(table), "batch_id"));
+                                                                session, id(batch, "batch_id"));
                                                         inventoryPage();
+                                                        info("Đã xóa lô chưa dùng.");
                                                     }
                                                 })),
                         table,

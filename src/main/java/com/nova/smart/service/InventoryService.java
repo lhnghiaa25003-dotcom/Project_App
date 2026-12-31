@@ -353,7 +353,12 @@ public final class InventoryService {
                     lockBatch(dao, batchId);
                     check(
                             dao.list(Sql.SELECT_STOCK_MOVEMENTS_65, batchId).isEmpty(),
-                            "Không xóa lô có lịch sử.");
+                            "Lô đã có giao dịch kho nên không xóa được. Hàng hỏng hoặc hết hạn thì"
+                                    + " dùng nút Hỏng / hết hạn.");
+                    // Phiếu kiểm kê nháp chưa ghi biến động nhưng vẫn đang tham chiếu tới lô.
+                    check(
+                            dao.list(Sql.SELECT_STOCK_COUNT_LINES_65B, batchId).isEmpty(),
+                            "Lô đang có phiếu kiểm kê nên không xóa được.");
                     dao.run(Sql.DELETE_BATCHES_66, batchId);
                     return null;
                 });

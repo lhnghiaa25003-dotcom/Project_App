@@ -224,6 +224,8 @@ public final class Sql {
             "UPDATE batches SET supplier_lot=?,manufactured_on=?,expires_on=? WHERE batch_id=?";
     public static final String SELECT_STOCK_MOVEMENTS_65 =
             "SELECT movement_id FROM stock_movements WHERE batch_id=?";
+    public static final String SELECT_STOCK_COUNT_LINES_65B =
+            "SELECT count_line_id FROM stock_count_lines WHERE batch_id=?";
     public static final String DELETE_BATCHES_66 = "DELETE FROM batches WHERE batch_id=?";
     public static final String SELECT_STOCK_MOVEMENTS_67 =
             "SELECT"

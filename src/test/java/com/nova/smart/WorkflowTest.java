@@ -536,6 +536,33 @@ class WorkflowTest {
         assertThrows(IllegalArgumentException.class, () -> inventory.deleteBatch(im, 1));
     }
 
+    /** TC-125, TC-126: chỉ xóa lô chưa có biến động kho và chưa nằm trong phiếu kiểm kê. */
+    @Test
+    void onlyUnusedBatchCanBeDeleted() {
+        long unused = db.tx(LoadUnusedBatch::load);
+        int batches = inventory.inventory(im).size();
+        int movements = inventory.movements(im).size();
+        assertEquals(unused, (long) db.tx(LoadUnusedBatch::load), "Chạy lại không tạo thêm lô");
+        assertThrows(IllegalArgumentException.class, () -> inventory.deleteBatch(sp, unused));
+
+        long count = inventory.saveCount(im, null, unused, null, "");
+        var counted =
+                assertThrows(
+                        IllegalArgumentException.class, () -> inventory.deleteBatch(im, unused));
+        assertTrue(counted.getMessage().contains("phiếu kiểm kê"), counted.getMessage());
+        inventory.deleteCount(im, count);
+
+        inventory.deleteBatch(im, unused);
+        assertEquals(batches - 1, inventory.inventory(im).size());
+        assertEquals(movements, inventory.movements(im).size());
+
+        var used =
+                assertThrows(IllegalArgumentException.class, () -> inventory.deleteBatch(im, 1));
+        assertTrue(used.getMessage().contains("giao dịch kho"), used.getMessage());
+        assertEquals(batches - 1, inventory.inventory(im).size());
+        assertEquals(movements, inventory.movements(im).size());
+    }
+
     @Test
     void promotionsValidateAndHistoricalDiscountsStayFixed() {
         assertThrows(
